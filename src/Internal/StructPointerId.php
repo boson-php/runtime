@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Boson\Shared;
+namespace Boson\Internal;
 
 use Boson\Component\Saucer\SaucerInterface;
 use Boson\Contracts\Id\IntIdInterface;

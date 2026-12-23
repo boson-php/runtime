@@ -10,13 +10,12 @@ use Boson\Extension\Exception\ExtensionAlreadyLoadedException;
 use Boson\Extension\Exception\ExtensionLoadingException;
 use Boson\Extension\Exception\ExtensionNotFoundException;
 use Boson\Extension\Loader\DependencyGraph;
-use Internal\Destroy\Destroyable as DestroyableInterface;
 use Psr\Container\ContainerInterface;
 
 /**
  * @template TContext of IdentifiableInterface
  */
-final class Registry implements ContainerInterface, DestroyableInterface
+final class Registry implements ContainerInterface
 {
     /**
      * @var list<object>
@@ -38,11 +37,13 @@ final class Registry implements ContainerInterface, DestroyableInterface
     private bool $booted = false;
 
     /**
+     * @param TContext $context
      * @param iterable<array-key, ExtensionInterface<TContext>> $providers
      *
      * @throws ExtensionLoadingException
      */
     public function __construct(
+        private readonly IdentifiableInterface $context,
         private readonly EventListener $listener,
         iterable $providers = [],
     ) {
@@ -50,21 +51,18 @@ final class Registry implements ContainerInterface, DestroyableInterface
     }
 
     /**
-     * @param TContext $context
-     *
      * @return array<non-empty-string, object>
      * @throws ExtensionLoadingException
      */
-    public function boot(IdentifiableInterface $context): array
+    public function boot(): array
     {
         if ($this->booted === true) {
             return $this->publicExtensions;
         }
 
-        /** @var ExtensionInterface<TContext> $provider */
         foreach (new DependencyGraph($this->providers) as $provider) {
             try {
-                $extension = $provider->load($context, $this->listener);
+                $extension = $provider->load($this->context, $this->listener);
             } catch (\Throwable $e) {
                 throw ExtensionLoadingException::becauseLoadingExceptionOccurs($e);
             }
@@ -112,41 +110,5 @@ final class Registry implements ContainerInterface, DestroyableInterface
     public function has(string $id): bool
     {
         return isset($this->publicExtensions[$id]);
-    }
-
-    /**
-     * @internal for internal usage only
-     */
-    public function destroy(): void
-    {
-        $destroyed = new \SplObjectStorage();
-
-        foreach ($this->privateExtensions as $extension) {
-            if ($extension instanceof DestroyableInterface) {
-                $destroyed->offsetSet($extension);
-            }
-        }
-
-        foreach ($this->publicExtensions as $extension) {
-            if ($extension instanceof DestroyableInterface) {
-                $destroyed->offsetSet($extension);
-            }
-        }
-
-        $this->privateExtensions = [];
-        $this->publicExtensions = [];
-
-        foreach ($destroyed as $extension) {
-            $extension->destroy();
-        }
-
-        unset($destroyed);
-
-        \gc_collect_cycles();
-    }
-
-    public function __destruct()
-    {
-        $this->destroy();
     }
 }

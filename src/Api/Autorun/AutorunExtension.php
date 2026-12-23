@@ -6,6 +6,7 @@ namespace Boson\Api\Autorun;
 
 use Boson\Api\Autorun\Event\ExpectsAutorun;
 use Boson\Application;
+use Boson\ApplicationCreateInfo;
 use Boson\Contracts\EventListener\Subscription\CancellableSubscriptionInterface;
 use Boson\Contracts\Id\IdentifiableInterface;
 use Boson\Dispatcher\EventListener;
@@ -32,6 +33,16 @@ final class AutorunExtension extends Extension
 
     public function load(IdentifiableInterface $ctx, EventListener $listener): null
     {
+        /**
+         * Checks for the presence of a deprecated config flag.
+         *
+         * TODO The {@see ApplicationCreateInfo::$autorun} check should be
+         *      removed after the flag is removed.
+         */
+        if (!$ctx->info->autorun) {
+            return null;
+        }
+
         $this->listenStartup($ctx, $listener);
 
         $callback = function () use ($ctx, $listener): void {

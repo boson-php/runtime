@@ -4,21 +4,16 @@ declare(strict_types=1);
 
 namespace Boson\WebView;
 
-use Boson\Component\Saucer\SaucerInterface;
-use Boson\Shared\StructPointerId;
-use FFI\CData;
+use Boson\Internal\StructPointerId;
+use Boson\Window\WindowId;
 
 final readonly class WebViewId extends StructPointerId
 {
     /**
-     * Returns new {@see WebViewId} instance from given `saucer_webview*` struct pointer.
-     *
      * @api
      */
-    final public static function fromHandle(SaucerInterface $api, CData $handle): self
+    final public static function fromWindowId(WindowId $id): self
     {
-        $id = self::getPointerIntValue($api, $handle);
-
-        return new self($id, $handle);
+        return new self($id->id, $id->ptr);
     }
 }

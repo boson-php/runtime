@@ -6,7 +6,7 @@ namespace Boson\Window\Manager;
 
 use Boson\Application;
 use Boson\Component\Saucer\SaucerInterface;
-use Boson\Component\WeakType\ObservableSet;
+use Boson\Component\WeakType\ObservableWeakSet;
 use Boson\Contracts\EventListener\EventListenerInterface;
 use Boson\Dispatcher\DelegateEventListener;
 use Boson\Dispatcher\EventListener;
@@ -16,15 +16,15 @@ use Boson\Window\Event\WindowCreated;
 use Boson\Window\Event\WindowDestroyed;
 use Boson\Window\Window;
 use Boson\Window\WindowCreateInfo;
-use Internal\Destroy\Destroyable as DestroyableInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\EventDispatcher\EventDispatcherInterface as PsrEventDispatcherInterface;
 
 /**
- * Manages the lifecycle and collection of windows in the application
+ * Manages the lifecycle and collection of windows in the application.
  *
  * Implements the window collection interface and factory pattern,
  * providing functionality to create, track, and manage windows throughout
- * their lifecycle
+ * their lifecycle.
  *
  * @template-implements \IteratorAggregate<array-key, Window>
  */
@@ -32,35 +32,36 @@ final class WindowManager implements
     EventListenerInterface,
     WindowCollectionInterface,
     WindowFactoryInterface,
-    \IteratorAggregate,
-    DestroyableInterface
+    \IteratorAggregate
 {
     use EventListenerProvider;
 
     /**
-     * Gets the default window instance
+     * Gets default window instance.
      *
-     * It may be {@see null} in case of a window has been
-     * closed (removed) earlier
+     * It may be {@see null} in case of window has been
+     * closed (removed) earlier.
      */
     public private(set) ?Window $default;
 
     /**
-     * Contains a list of all windows in use and track window destruction
+     * Contains a list of all windows in use.
      *
-     * @var ObservableSet<Window>
+     * @var \SplObjectStorage<Window, mixed>
      */
-    private readonly ObservableSet $windows;
+    private readonly \SplObjectStorage $windows;
 
     /**
-     * Windows list aware event listener and dispatcher
+     * Contains a list of subscriptions for window destruction.
+     *
+     * @var ObservableWeakSet<Window>
+     */
+    private readonly ObservableWeakSet $memory;
+
+    /**
+     * Windows list aware event listener & dispatcher.
      */
     private readonly EventListener $listener;
-
-    /**
-     * Window creator instance
-     */
-    private readonly WindowHandlerFactory $factory;
 
     public function __construct(
         private readonly SaucerInterface $api,
@@ -68,12 +69,57 @@ final class WindowManager implements
         WindowCreateInfo $info,
         EventDispatcherInterface $dispatcher,
     ) {
-        $this->windows = new ObservableSet();
-        $this->listener = new DelegateEventListener($dispatcher);
-        $this->factory = new WindowHandlerFactory($this->api, $this->app);
+        // Initialization Window Manager's fields and properties
+        $this->windows = self::createWindowsStorage();
+        $this->memory = self::createWindowsDestructorObserver();
+        $this->listener = self::createEventListener($dispatcher);
 
+        // Initialization of Window Manager's API
+        // ...
+
+        // Register Window Manager's subsystems
         $this->registerDefaultEventListeners();
-        $this->default = $this->defer($info);
+
+        // Create default Window proxy instance
+        $this->default = $this->create($info, true);
+    }
+
+    /**
+     * Creates a new instance of {@see \SplObjectStorage} for storing window
+     * instances.
+     *
+     * This storage is required to keep all window objects in memory.
+     *
+     * @return \SplObjectStorage<Window, mixed>
+     */
+    private static function createWindowsStorage(): \SplObjectStorage
+    {
+        /** @var \SplObjectStorage<Window, mixed> */
+        return new \SplObjectStorage();
+    }
+
+    /**
+     * Creates a new instance of {@see ObservableWeakSet} for tracking window
+     * destruction.
+     *
+     * This set does NOT store objects in memory, but references the main
+     * storage created by {@see createWindowsStorage()}.
+     *
+     * @return ObservableWeakSet<Window>
+     */
+    private static function createWindowsDestructorObserver(): ObservableWeakSet
+    {
+        /** @var ObservableWeakSet<Window> */
+        return new ObservableWeakSet();
+    }
+
+    /**
+     * Creates local (windows-aware) event listener
+     * based on the provided dispatcher.
+     */
+    private static function createEventListener(PsrEventDispatcherInterface $dispatcher): EventListener
+    {
+        return new DelegateEventListener($dispatcher);
     }
 
     /**
@@ -85,101 +131,86 @@ final class WindowManager implements
     private function registerDefaultEventListeners(): void
     {
         $this->listener->addEventListener(WindowClosed::class, function (WindowClosed $event) {
-            $this->windows->detach($event->subject);
+            $this->windows->offsetUnset($event->subject);
 
-            // Recalculate a default window in case of
-            // a previous default window was closed
+            // Recalculate default window in case of
+            // previous default window was closed.
             if ($this->default === $event->subject) {
-                foreach ($this->windows as $window) {
-                    $this->default = $window;
-                    break;
-                }
+                $this->default = $this->windows->count() > 0 ? $this->windows->current() : null;
             }
         });
     }
 
-    public function create(WindowCreateInfo $info = new WindowCreateInfo()): Window
+    public function create(WindowCreateInfo $info = new WindowCreateInfo(), bool $defer = false): Window
     {
-        $instance = $this->defer($info);
+        $instance = $defer
+            ? $this->createWindowProxy($info)
+            : $this->createWindowInstance($info);
 
-        $this->initializeIfNotInitialized($instance);
+        $this->windows->offsetSet($instance, $info);
 
         return $instance;
     }
 
-    public function defer(WindowCreateInfo $info = new WindowCreateInfo()): Window
+    /**
+     * Creates a window proxy that will be initialized later.
+     */
+    private function createWindowProxy(WindowCreateInfo $info): Window
     {
-        /** @var Window $instance */
-        $instance = new \ReflectionClass(Window::class)
-            ->newLazyGhost(function (Window $window) use ($info): void {
-                $this->onInitialize($window, $info);
+        /** @var Window */
+        return new \ReflectionClass(Window::class)
+            ->newLazyProxy(function () use ($info): Window {
+                $instance = $this->createWindowInstance($info);
+
+                $this->swapWindowProxy($info, $instance);
+
+                return $instance;
             });
-
-        $this->windows->watch($instance, $this->onRelease(...));
-
-        return $instance;
     }
 
     /**
-     * Calls after a window object has been release
+     * Swaps a window proxy with its actual instance.
+     *
+     * The problem is that the proxy ID in the storage and the real instance
+     * are different. Therefore, it is necessary to change the window proxy
+     * to the real instance after it initializing.
      */
-    private function onRelease(Window $window): void
+    private function swapWindowProxy(WindowCreateInfo $info, Window $window): void
     {
-        $this->listener->dispatch(new WindowDestroyed($window));
+        foreach ($this->windows as $proxy) {
+            if ($this->windows->getInfo() === $info) {
+                $this->windows->offsetUnset($proxy);
+                $this->windows->offsetSet($window, $info);
+
+                return;
+            }
+        }
     }
 
     /**
-     * Calls after a window object has been created
+     * Creates a new real window instance with the given information.
      */
-    private function onCreate(Window $window): void
+    private function createWindowInstance(WindowCreateInfo $info): Window
     {
-        $this->listener->dispatch(new WindowCreated($window));
-    }
-
-    private function onInitialize(Window $window, WindowCreateInfo $info): void
-    {
-        $handle = $this->factory->create($info);
-
-        $window->__construct(
+        $window = new Window(
             saucer: $this->api,
-            id: $handle,
             app: $this->app,
             info: $info,
             dispatcher: $this->listener,
         );
 
-        $this->onCreate($window);
-    }
+        // Clearing object pointers after window object release
+        $this->memory->watch($window, function (Window $window): void {
+            $this->api->saucer_webview_clear_scripts($window->id->ptr);
+            $this->api->saucer_webview_clear_embedded($window->id->ptr);
+            $this->api->saucer_free($window->id->ptr);
 
-    private function initializeIfNotInitialized(Window $window): void
-    {
-        // Getting any object's field will force initialization
-        // of any proxy object.
-        $_ = $window->id;
-    }
+            $this->listener->dispatch(new WindowDestroyed($window));
+        });
 
-    public function boot(): void
-    {
-        /** @var Window $window */
-        foreach ($this->windows as $window) {
-            $this->initializeIfNotInitialized($window);
-        }
-    }
+        $this->listener->dispatch(new WindowCreated($window));
 
-    /**
-     * @internal for internal usage only
-     */
-    public function destroy(): void
-    {
-        /** @var Window $window */
-        foreach ($this->windows as $window) {
-            $this->windows->detach($window);
-        }
-
-        $this->default = null;
-        $this->listener->removeAllEventListeners();
-
-        \gc_collect_cycles();
+        return $window;
     }
 
     public function getIterator(): \Traversable

@@ -6,8 +6,7 @@ namespace Boson\WebView\Api;
 
 use Boson\Contracts\Id\IdentifiableInterface;
 use Boson\Dispatcher\EventListener;
-use Boson\Shared\StructPointerId;
-use Boson\WebView\Exception\WebViewApiDereferenceException;
+use Boson\Internal\StructPointerId;
 use Boson\WebView\WebView;
 use Boson\Window\Api\LoadedWindowExtension;
 
@@ -26,22 +25,10 @@ abstract class LoadedWebViewExtension extends LoadedWindowExtension
         get => $this->webview->id;
     }
 
-    protected WebView $webview {
-        get => $this->reference->get()
-            ?? throw WebViewApiDereferenceException::becauseNoWebView();
-    }
-
-    /**
-     * @var \WeakReference<WebView>
-     */
-    private readonly \WeakReference $reference;
-
     public function __construct(
-        WebView $webview,
+        protected readonly WebView $webview,
         EventListener $listener,
     ) {
-        $this->reference = \WeakReference::create($webview);
-
         parent::__construct($webview->window, $listener);
     }
 }

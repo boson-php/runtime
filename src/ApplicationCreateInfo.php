@@ -17,7 +17,7 @@ use Boson\Window\WindowCreateInfo;
 //
 // Note:
 // 1) This "$_" assign hack removes these constants from IDE autocomplete.
-// 2) Only define-like constants allow object instances.
+// 2) Only define-like constants allows object instances.
 //
 \define($_ = 'Boson\DEFAULT_APPLICATION_EXTENSIONS', [
     new CentralProcessorExtension(),
@@ -75,6 +75,15 @@ final readonly class ApplicationCreateInfo
         public string $name = self::DEFAULT_APPLICATION_NAME,
         iterable $schemes = [],
         /**
+         * An application threads count.
+         *
+         * The number of threads will be determined automatically if it
+         * is not explicitly specified (defined as {@see null}).
+         *
+         * @var int<1, max>|null
+         */
+        public ?int $threads = null,
+        /**
          * Automatically detects debug environment if {@see null},
          * otherwise it forcibly enables or disables it.
          */
@@ -86,6 +95,33 @@ final readonly class ApplicationCreateInfo
          * @var non-empty-string|null
          */
         public ?string $library = null,
+        /**
+         * Automatically terminates the application if
+         * all windows have been closed.
+         *
+         * @deprecated will be removed in future versions it and replaced by
+         *             the presence of the {@see QuitOnCloseExtension}
+         *             in the {@see $extensions} list.
+         *
+         *             To disable this functionality, you should remove the
+         *             {@see QuitOnCloseExtension} from the
+         *             {@see $extensions} list, instead of setting the field
+         *             to {@see false}.
+         */
+        public bool $quitOnClose = true,
+        /**
+         * Automatically starts the application if set to {@see true}.
+         *
+         * @deprecated will be removed in future versions it and replaced by
+         *             the presence of the {@see AutorunExtension}
+         *             in the {@see $extensions} list.
+         *
+         *             To disable this functionality, you should remove the
+         *             {@see AutorunExtension} from the
+         *             {@see $extensions} list, instead of setting the field
+         *             to {@see false}.
+         */
+        public bool $autorun = true,
         iterable $extensions = self::DEFAULT_APPLICATION_EXTENSIONS,
         /**
          * Main (default) window configuration DTO.

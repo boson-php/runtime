@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Boson\WebView;
 
-use Boson\Application;
 use Boson\Component\Http\Request;
 use Boson\Component\Saucer\SaucerInterface;
-use Boson\Component\Uri\Uri;
 use Boson\Contracts\EventListener\EventListenerInterface;
 use Boson\Contracts\Id\IdentifiableInterface;
 use Boson\Contracts\Uri\UriInterface;
@@ -27,10 +25,8 @@ use Boson\WebView\Api\Scripts\ScriptsApiInterface;
 use Boson\WebView\Api\WebComponents\Exception\ComponentAlreadyDefinedException;
 use Boson\WebView\Api\WebComponents\Exception\WebComponentsApiException;
 use Boson\WebView\Api\WebComponents\WebComponentsApiInterface;
-use Boson\WebView\Exception\WindowDereferenceException;
 use Boson\Window\Window;
 use Boson\Window\WindowId;
-use Internal\Destroy\Destroyable as DestroyableInterface;
 use JetBrains\PhpStorm\Language;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -42,33 +38,22 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 final class WebView implements
     IdentifiableInterface,
     EventListenerInterface,
-    ContainerInterface,
-    DestroyableInterface
+    ContainerInterface
 {
     use EventListenerProvider;
 
     /**
-     * Gets a reference to the parent application to which the
-     * specified webview instance belongs.
+     * The webview identifier.
+     *
+     * In terms of implementation, it is equals to
+     * the {@see WindowId} Window's ID.
+     *
+     * @api
      */
-    public Application $app {
-        get => $this->window->app;
-    }
+    public readonly WebViewId $id;
 
     /**
-     * Gets a reference to the parent window to which the
-     * specified webview instance belongs.
-     */
-    public Window $window {
-        /**
-         * @throws WindowDereferenceException in case of a parent window has been removed
-         */
-        get => $this->reference->get()
-            ?? throw WindowDereferenceException::becauseNoParentWindow();
-    }
-
-    /**
-     * Contains a webview URI instance.
+     * Contains webview URI instance.
      *
      * @api
      */
@@ -81,24 +66,12 @@ final class WebView implements
          * ```
          */
         get {
-            $ptr = $this->saucer->saucer_webview_url($this->id->ptr);
+            $result = $this->saucer->saucer_webview_url($this->id->ptr);
 
             try {
-                $length = $this->saucer->new('size_t');
-                $this->saucer->saucer_url_string($ptr, null, \FFI::addr($length));
-
-                if ($length->cdata === 0) {
-                    return new Uri();
-                }
-
-                $url = $this->saucer->new("char[{$length->cdata}]");
-                $this->saucer->saucer_url_string($ptr, \FFI::addr($url[0]), \FFI::addr($length));
-
-                $urlString = \FFI::string(\FFI::addr($url[0]), $length->cdata);
-
-                return Request::castUrl($urlString);
+                return Request::castUrl(\FFI::string($result));
             } finally {
-                \FFI::free($ptr);
+                \FFI::free($result);
             }
         }
         /**
@@ -111,7 +84,7 @@ final class WebView implements
          * ```
          */
         set(\Stringable|string $value) {
-            $this->saucer->saucer_webview_set_url_str($this->id->ptr, (string) $value);
+            $this->saucer->saucer_webview_set_url($this->id->ptr, (string) $value);
         }
     }
 
@@ -122,7 +95,9 @@ final class WebView implements
      */
     public string $html {
         set(#[Language('HTML')] \Stringable|string $html) {
-            $this->saucer->saucer_webview_set_html($this->id->ptr, $html);
+            $base64 = \base64_encode((string) $html);
+
+            $this->url = \sprintf('data:text/html;base64,%s', $base64);
         }
     }
 
@@ -146,11 +121,6 @@ final class WebView implements
     private readonly Registry $extensions;
 
     /**
-     * @var \WeakReference<Window>
-     */
-    private readonly \WeakReference $reference;
-
-    /**
      * @internal Please do not use the constructor directly. There is a
      *           corresponding {@see WindowFactoryInterface::create()} method
      *           for creating new windows with single webview child instance,
@@ -171,34 +141,29 @@ final class WebView implements
          */
         private readonly SaucerInterface $saucer,
         /**
-         * The webview identifier.
-         *
-         * In terms of implementation, it is equals to
-         * the {@see WindowId} Window's ID.
-         *
-         * @api
+         * Gets parent application window instance to which
+         * this webview instance belongs.
          */
-        public readonly WebViewId $id,
-        private readonly Window $parent,
+        public readonly Window $window,
         /**
          * Gets information DTO about the webview with which it was created.
          */
         public readonly WebViewCreateInfo $info,
         EventDispatcherInterface $dispatcher,
     ) {
-        // Parent reference
-        $this->reference = \WeakReference::create($parent);
-
         // Initialization WebView's fields and properties
-        $this->listener = new DelegateEventListener($dispatcher);
+        $this->id = self::createWebViewId($this->window);
+        $this->listener = self::createEventListener($dispatcher);
 
         // Initialization of WebView's API
-        $this->extensions = new Registry($this->listener, $info->extensions);
-        foreach ($this->extensions->boot($this) as $property => $extension) {
+        $this->extensions = new Registry($this, $this->listener, $info->extensions);
+        foreach ($this->extensions->boot() as $property => $extension) {
             // Direct access to dynamic property is 5+ times
             // faster than magic `__get` call.
             $this->__set($property, $extension);
         }
+
+        // Register WebView's subsystems
     }
 
     /**
@@ -220,9 +185,26 @@ final class WebView implements
     }
 
     /**
+     * Creates webview ID
+     */
+    private static function createWebViewId(Window $window): WebViewId
+    {
+        return WebViewId::fromWindowId($window->id);
+    }
+
+    /**
+     * Creates local (webview-aware) event listener
+     * based on the provided dispatcher.
+     */
+    private static function createEventListener(EventDispatcherInterface $dispatcher): EventListener
+    {
+        return new DelegateEventListener($dispatcher);
+    }
+
+    /**
      * Binds a PHP callback to a new global JavaScript function.
      *
-     * Note: This is a facade method of the {@see BindingsApi::bind()},
+     * Note: This is facade method of the {@see BindingsApi::bind()},
      *       that provides by the {@see $bindings} field. This means that
      *       calling `$webview->functions->bind(...)` should have the same effect.
      *
@@ -334,22 +316,6 @@ final class WebView implements
     public function reload(): void
     {
         $this->saucer->saucer_webview_reload($this->id->ptr);
-    }
-
-    /**
-     * @internal for internal usage only
-     */
-    public function destroy(): void
-    {
-        $this->extensions->destroy();
-        $this->listener->removeAllEventListeners();
-
-        \gc_collect_cycles();
-    }
-
-    public function __destruct()
-    {
-        $this->destroy();
     }
 
     public function __get(string $name): object

@@ -18,7 +18,7 @@ use FFI\CData;
  * @internal this is an internal library class, please do not use it in your code
  * @psalm-internal Boson
  */
-final class ApplicationOrderedPoller implements PollerInterface
+final class SaucerPoller implements PollerInterface
 {
     /**
      * @var array<array-key, \Closure(array-key):void>
@@ -37,17 +37,14 @@ final class ApplicationOrderedPoller implements PollerInterface
      */
     private readonly IdValueGeneratorInterface $ids;
 
-    /**
-     * Reference to the event loop pointer
-     */
     private readonly CData $ptr;
 
     public function __construct(
-        ApplicationId $id,
+        private readonly ApplicationId $id,
         private readonly SaucerInterface $saucer,
     ) {
         $this->ids = $this->createIdValueGenerator();
-        $this->ptr = $this->saucer->saucer_loop_new($id->ptr);
+        $this->ptr = $this->id->ptr;
     }
 
     /**
@@ -92,7 +89,7 @@ final class ApplicationOrderedPoller implements PollerInterface
 
     private function executeInternalTask(): void
     {
-        $this->saucer->saucer_loop_iteration($this->ptr);
+        $this->saucer->saucer_application_run_once($this->ptr);
     }
 
     private function executePeriodicTask(): void
@@ -158,10 +155,5 @@ final class ApplicationOrderedPoller implements PollerInterface
     public function cancel(int|string $taskId): void
     {
         unset($this->periodicMicroTasks[$taskId], $this->microTasks[$taskId]);
-    }
-
-    public function __destruct()
-    {
-        $this->saucer->saucer_loop_free($this->ptr);
     }
 }

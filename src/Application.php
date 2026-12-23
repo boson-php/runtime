@@ -15,16 +15,16 @@ use Boson\Event\ApplicationStarted;
 use Boson\Event\ApplicationStarting;
 use Boson\Event\ApplicationStopped;
 use Boson\Event\ApplicationStopping;
-use Boson\Exception\ApplicationException;
-use Boson\Exception\WindowDereferenceException;
+use Boson\Exception\NoDefaultWindowException;
 use Boson\Extension\Exception\ExtensionNotFoundException;
 use Boson\Extension\Registry;
-use Boson\Internal\Poller\ApplicationOrderedPoller;
+use Boson\Internal\Poller\SaucerPoller;
+use Boson\Internal\ThreadsCountResolver;
 use Boson\Poller\PollerInterface;
 use Boson\Shared\Marker\BlockingOperation;
 use Boson\Shared\Marker\RequiresDealloc;
-use Boson\WebView\Manager\WebViewManager;
 use Boson\WebView\WebView;
+use Boson\Window\Event\WindowClosed;
 use Boson\Window\Manager\WindowManager;
 use Boson\Window\Window;
 use FFI\CData;
@@ -68,15 +68,18 @@ class Application implements
     public readonly ApplicationId $id;
 
     /**
-     * Gets a windows list and methods for working with windows.
+     * Gets windows list and methods for working with windows.
      *
      * @api
      */
     public readonly WindowManager $windows;
 
     /**
-     * Provides more convenient and faster access to the {@see WindowManager::$default}
-     * subsystem from child {@see $windows} property.
+     * Provides more convenient and faster access to the
+     * {@see WindowManager::$default} subsystem from
+     * child {@see $windows} property.
+     *
+     * @uses WindowManager::$default Default (first) window of the windows list
      *
      * @api
      */
@@ -84,32 +87,18 @@ class Application implements
         /**
          * Gets the default window of the application.
          *
-         * @throws WindowDereferenceException in case the default window was
+         * @throws NoDefaultWindowException in case the default window was
          *         already closed and removed earlier
          */
         get => $this->windows->default
-            ?? throw WindowDereferenceException::becauseNoDefaultWindow();
-    }
-
-    /**
-     * Provides more convenient and faster access to the {@see Window::$webviews}
-     * subsystem from child {@see $window} property.
-     *
-     * @api
-     */
-    public WebViewManager $webviews {
-        /**
-         * Gets the webview manager of the default application window.
-         *
-         * @throws WindowDereferenceException in case the default window was
-         *         already closed and removed earlier
-         */
-        get => $this->window->webviews;
+            ?? throw NoDefaultWindowException::becauseNoDefaultWindow();
     }
 
     /**
      * Provides more convenient and faster access to the {@see Window::$webview}
      * subsystem from {@see $window} property.
+     *
+     * @uses Window::$webview The webview of the default (first) window
      *
      * @api
      */
@@ -117,7 +106,7 @@ class Application implements
         /**
          * Gets the WebView instance associated with the default window.
          *
-         * @throws WindowDereferenceException in case the default window was
+         * @throws NoDefaultWindowException in case the default window was
          *         already closed and removed earlier
          */
         get => $this->window->webview;
@@ -137,7 +126,7 @@ class Application implements
     public readonly bool $isDebug;
 
     /**
-     * Gets the running state of an application.
+     * Gets running state of an application.
      *
      * Contains {@see true} in case of application is running
      * or {@see false} instead.
@@ -181,11 +170,29 @@ class Application implements
      */
     public function __construct(
         /**
-         * Gets information DTO about the application
+         * Gets an information DTO about the application
          * with which it was created.
          */
         public readonly ApplicationCreateInfo $info = new ApplicationCreateInfo(),
         ?EventDispatcherInterface $dispatcher = null,
+        /**
+         * @var array<array-key, mixed>
+         *
+         * @deprecated doesn't affect anything anymore and will be removed in future versions
+         */
+        private readonly array $bootHandlers = [],
+        /**
+         * @var array<array-key, mixed>
+         *
+         * @deprecated doesn't affect anything anymore and will be removed in future versions
+         */
+        private readonly array $quitHandlers = [],
+        /**
+         * @var array<array-key, mixed>
+         *
+         * @deprecated doesn't affect anything anymore and will be removed in future versions
+         */
+        private readonly array $deferRunners = [],
     ) {
         // Initialization Application's fields and properties
         $this->isDebug = $this->createIsDebugParameter($info->debug);
@@ -193,15 +200,15 @@ class Application implements
 
         // Kernel initialization
         $this->saucer = $this->createLibSaucer($info->library);
-        $this->id = $this->createApplicationId($this->saucer, $this->info->name);
+        $this->id = $this->createApplicationId($this->saucer, $this->info->name, $this->info->threads);
         $this->windows = $this->createWindowManager($this->saucer, $this, $info, $this->listener);
         $this->poller = $this->createApplicationPoller($this->saucer);
 
         // Initialization of Application's API
-        $this->extensions = new Registry($this->listener, $info->extensions);
-        foreach ($this->extensions->boot($this) as $property => $extension) {
+        $this->extensions = new Registry($this, $this->listener, $info->extensions);
+        foreach ($this->extensions->boot() as $property => $extension) {
             // Direct access to dynamic property is 5+ times
-            // faster than the magic `__get` call.
+            // faster than magic `__get` call.
             $this->__set($property, $extension);
         }
 
@@ -233,7 +240,7 @@ class Application implements
      */
     protected function createApplicationPoller(SaucerInterface $saucer): PollerInterface
     {
-        $poller = new ApplicationOrderedPoller($this->id, $saucer);
+        $poller = new SaucerPoller($this->id, $saucer);
 
         $poller->defer(function (): void {
             $this->isRunning = true;
@@ -310,13 +317,13 @@ class Application implements
     }
 
     /**
-     * Register a list of protocol names that will be
+     * Register list of protocol names that will be
      * intercepted by the application.
      */
     private function registerSchemes(): void
     {
         foreach ($this->info->schemes as $scheme) {
-            $this->saucer->saucer_webview_register_scheme($scheme);
+            $this->saucer->saucer_register_scheme($scheme);
         }
     }
 
@@ -327,21 +334,36 @@ class Application implements
      */
     private function registerDefaultEventListeners(): void
     {
+        $this->listener->addEventListener(WindowClosed::class, $this->onWindowClose(...));
         $this->listener->addEventListener(ApplicationStarted::class, $this->onApplicationStarted(...));
+    }
+
+    /**
+     * Handles the window close event.
+     *
+     * If {@see $quitOnClose} is enabled ({@see true}) and
+     * all windows are closed, the application will quit.
+     */
+    private function onWindowClose(): void
+    {
+        if ($this->info->quitOnClose && $this->windows->count() === 0) {
+            $this->quit();
+        }
     }
 
     /**
      * Handles an application started event.
      *
-     * Resolve the main window lazy proxy (facade).
+     * Resolve main window lazy proxy (facade).
      */
     private function onApplicationStarted(): void
     {
-        $this->windows->boot();
+        // Resolve main window lazy proxy (facade)
+        $_ = $this->window->isClosed;
     }
 
     /**
-     * Creates a local (application-aware) event listener
+     * Creates local (application-aware) event listener
      * based on the provided dispatcher.
      */
     protected function createEventListener(?EventDispatcherInterface $dispatcher): EventListener
@@ -357,12 +379,13 @@ class Application implements
      * Creates a new application ID
      *
      * @param non-empty-string $name
+     * @param int<1, max>|null $threads
      */
-    protected function createApplicationId(SaucerInterface $api, string $name): ApplicationId
+    protected function createApplicationId(SaucerInterface $api, string $name, ?int $threads): ApplicationId
     {
         return ApplicationId::fromAppHandle(
             api: $api,
-            handle: $this->createApplicationPointer($api, $name),
+            handle: $this->createApplicationPointer($api, $name, $threads),
             name: $name,
         );
     }
@@ -371,24 +394,17 @@ class Application implements
      * Creates a new application instance pointer.
      *
      * @param non-empty-string $name
+     * @param int<1, max>|null $threads
      */
     #[RequiresDealloc]
-    protected function createApplicationPointer(SaucerInterface $api, string $name): CData
+    protected function createApplicationPointer(SaucerInterface $api, string $name, ?int $threads): CData
     {
-        $options = $this->createApplicationOptionsPointer($api, $name);
+        $options = $this->createApplicationOptionsPointer($api, $name, $threads);
 
         try {
-            $result = $api->saucer_application_new($options, \FFI::addr(
-                $error = $this->saucer->new('int'),
-            ));
-
-            if ($error->cdata !== 0) {
-                throw new ApplicationException('An internal error occurred while creating application', $error->cdata);
-            }
-
-            return $result;
+            return $api->saucer_application_init($options);
         } finally {
-            $api->saucer_application_options_free($options);
+            $api->saucer_options_free($options);
         }
     }
 
@@ -396,11 +412,20 @@ class Application implements
      * Creates a new application options pointer.
      *
      * @param non-empty-string $name
+     * @param int<1, max>|null $threads
      */
     #[RequiresDealloc]
-    protected function createApplicationOptionsPointer(SaucerInterface $api, string $name): CData
+    protected function createApplicationOptionsPointer(SaucerInterface $api, string $name, ?int $threads): CData
     {
-        return $api->saucer_application_options_new($name);
+        $options = $api->saucer_options_new($name);
+
+        $threads = ThreadsCountResolver::resolve($threads);
+
+        if ($threads !== null) {
+            $api->saucer_options_set_threads($options, $threads);
+        }
+
+        return $options;
     }
 
     /**
@@ -424,7 +449,7 @@ class Application implements
     /**
      * Runs the application, starting the main event loop.
      *
-     * This method blocks the main thread until the
+     * This method blocks main thread until the
      * application is quit.
      *
      * @api
@@ -466,6 +491,8 @@ class Application implements
         }
 
         $this->isRunning = false;
+        $this->saucer->saucer_application_quit($this->id->ptr);
+
         $this->listener->dispatch(new ApplicationStopped($this));
     }
 
@@ -477,13 +504,6 @@ class Application implements
      */
     public function __destruct()
     {
-        $this->quit();
-
-        $this->extensions->destroy();
-        $this->windows->destroy();
-
-        $this->listener->removeAllEventListeners();
-
         $this->saucer->saucer_application_quit($this->id->ptr);
     }
 

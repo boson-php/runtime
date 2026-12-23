@@ -6,15 +6,14 @@ namespace Boson\Window;
 
 use Boson\Extension\ExtensionInterface;
 use Boson\WebView\WebViewCreateInfo;
-use Boson\Window\Api\LifecycleEvents\LifecycleEventsExtension;
 
 //
 // Note:
 // 1) This "$_" assign hack removes these constants from IDE autocomplete.
-// 2) Only define-like constants allow object instances.
+// 2) Only define-like constants allows object instances.
 //
 \define($_ = 'Boson\Window\DEFAULT_WINDOW_EXTENSIONS', [
-    new LifecycleEventsExtension(),
+    // ...
 ]);
 
 /**
@@ -30,14 +29,14 @@ final readonly class WindowCreateInfo
     public const array DEFAULT_WINDOW_EXTENSIONS = DEFAULT_WINDOW_EXTENSIONS;
 
     /**
-     * Gets the default window width.
+     * Gets default window width.
      */
-    public const int DEFAULT_WIDTH = 1024;
+    public const int DEFAULT_WIDTH = 640;
 
     /**
-     * Gets the default window height.
+     * Gets default window height.
      */
-    public const int DEFAULT_HEIGHT = 768;
+    public const int DEFAULT_HEIGHT = 480;
 
     /**
      * @var list<ExtensionInterface<Window>>
@@ -66,18 +65,13 @@ final readonly class WindowCreateInfo
          */
         public int $height = self::DEFAULT_HEIGHT,
         /**
-         * Enables hardware acceleration for all children webview instances.
+         * Enables graphics hardware acceleration in case of this option
+         * is set to {@see true} or disables in case {@see false}.
          *
-         * @see WebViewCreateInfo::$enableHardwareAcceleration
+         * Note: [MACOS] WKWebView does not allow to control
+         *       hardware-acceleration.
          */
         public bool $enableHardwareAcceleration = true,
-        /**
-         * Forces dark mode for all children webview instances in case of
-         * this option is set to {@see true} or disables in case {@see false}.
-         *
-         * @see WebViewCreateInfo::$forceDarkMode
-         */
-        public bool $forceDarkMode = false,
         /**
          * Displays a window when the application starts.
          */
@@ -97,10 +91,10 @@ final readonly class WindowCreateInfo
         /**
          * Manage window decorations.
          *
-         * Enable or disable the title bar, minimize, maximize, exit buttons,
+         * Enable or disable title bar, minimize, maximize, exit buttons,
          * transparency and so on...
          */
-        public WindowDecoration $decoration = WindowDecoration::DEFAULT,
+        public WindowDecoration $decoration = WindowDecoration::Default,
         iterable $extensions = self::DEFAULT_WINDOW_EXTENSIONS,
         /**
          * Information (configuration) about creating a new webview object

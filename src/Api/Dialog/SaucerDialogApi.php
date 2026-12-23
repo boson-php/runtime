@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boson\Api\Dialog;
 
+use Boson\Api\Dialog\Event\DirectoriesSelecting;
 use Boson\Api\Dialog\Event\DirectorySelected;
 use Boson\Api\Dialog\Event\DirectorySelecting;
 use Boson\Api\Dialog\Event\FileSelected;
@@ -11,11 +12,7 @@ use Boson\Api\Dialog\Event\FileSelecting;
 use Boson\Api\Dialog\Event\FilesSelecting;
 use Boson\Api\Dialog\Event\UriOpened;
 use Boson\Api\Dialog\Event\UriOpening;
-use Boson\Api\Dialog\Exception\InternalErrorDialogException;
 use Boson\Api\LoadedApplicationExtension;
-use Boson\Application;
-use Boson\Dispatcher\EventListener;
-use Boson\Shared\Marker\RequiresDealloc;
 use FFI\CData;
 
 /**
@@ -30,46 +27,40 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
         get => $this->app->saucer->saucer_desktop_new(parent::$ptr::get());
     }
 
-    private readonly int $isCanceledCode;
-
-    public function __construct(Application $app, EventListener $listener)
-    {
-        parent::__construct($app, $listener);
-
-        $this->isCanceledCode = $this->app->saucer->boson_error_code_canceled();
-    }
-
     private function applyDirectory(CData $options, ?string $directory): void
     {
         $directory ??= \getcwd();
 
-        if (!\is_string($directory) || $directory === '') {
-            return;
+        if (\is_string($directory) && $directory !== '') {
+            $this->app->saucer->saucer_picker_options_set_initial($options, $directory);
         }
-
-        $this->app->saucer->saucer_picker_options_set_initial($options, $directory);
     }
 
     /**
-     * @param list<non-empty-string> $filter
+     * @param iterable<mixed, mixed> $filter
      */
-    private function applyFilter(CData $options, array $filter): void
+    private function applyFilter(CData $options, iterable $filter): void
     {
-        if ($filter === []) {
-            return;
-        }
+        $index = 0;
 
-        $this->app->saucer->saucer_picker_options_set_filters(
-            $options,
-            $filterAsString = \implode("\0", $filter),
-            \strlen($filterAsString),
-        );
+        foreach ($filter as $item) {
+            ++$index;
+
+            if (\is_string($item) && $item !== '') {
+                $this->app->saucer->saucer_picker_options_add_filter($options, $item);
+                continue;
+            }
+
+            throw new \InvalidArgumentException(\sprintf(
+                'Filter #%d element must be a non empty string',
+                $index - 1,
+            ));
+        }
     }
 
     /**
      * @param list<non-empty-string> $filter
      */
-    #[RequiresDealloc]
     private function createOptions(?string $directory, array $filter): CData
     {
         $options = $this->app->saucer->saucer_picker_options_new();
@@ -82,7 +73,7 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
 
     /**
      * @param list<non-empty-string> $filter
-     * @param \Closure(CData, CData, CData|null, CData|null, CData|null): ?CData $selector
+     * @param \Closure(CData, CData): ?CData $selector
      *
      * @return non-empty-string|null
      */
@@ -91,23 +82,15 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
         $options = $this->createOptions($directory, $filter);
 
         try {
-            $error = $this->saucer->new('int');
+            $pointer = $selector($this->ptr, $options);
 
-            $length = $this->saucer->new('size_t');
-            $selector($this->ptr, $options, null, \FFI::addr($length), \FFI::addr($error));
-
-            if ($error->cdata !== 0 && $error->cdata !== $this->isCanceledCode) {
-                throw new InternalErrorDialogException('An error occurred while selecting a file/directory', $error->cdata);
-            }
-
-            if ($length->cdata === 0) {
+            if ($pointer === null || \FFI::isNull($pointer)) {
                 return null;
             }
 
-            $result = $this->saucer->new("char[{$length->cdata}]");
-            $selector($this->ptr, $options, \FFI::addr($result[0]), \FFI::addr($length), null);
+            $result = \FFI::string($pointer);
 
-            return \FFI::string(\FFI::addr($result[0]), $length->cdata);
+            return $result === '' ? null : $result;
         } finally {
             $this->app->saucer->saucer_picker_options_free($options);
         }
@@ -123,24 +106,25 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
     {
         $options = $this->createOptions($directory, $filter);
 
+        $result = [];
         try {
-            $error = $this->saucer->new('int');
+            $pointer = $selector($this->ptr, $options);
 
-            $length = $this->saucer->new('size_t');
-            $selector($this->ptr, $options, null, \FFI::addr($length), \FFI::addr($error));
-
-            if ($error->cdata !== 0 && $error->cdata !== $this->isCanceledCode) {
-                throw new InternalErrorDialogException('An error occurred while selecting a files/directories', $error->cdata);
-            }
-
-            if ($length->cdata === 0) {
+            if ($pointer === null || \FFI::isNull($pointer)) {
                 return [];
             }
 
-            $result = $this->saucer->new("char[{$length->cdata}]");
-            $selector($this->ptr, $options, \FFI::addr($result[0]), \FFI::addr($length), null);
+            /** @phpstan-ignore-next-line : The $pointer[$i] is CData|null */
+            for ($i = 0; !\FFI::isNull($pointer[$i]); ++$i) {
+                /** @phpstan-ignore-next-line : The $pointer[$i] is CData */
+                $item = \FFI::string($pointer[$i]);
 
-            return \explode("\0", \FFI::string(\FFI::addr($result[0]), $length->cdata));
+                if ($item !== '') {
+                    $result[] = $item;
+                }
+            }
+
+            return $result;
         } finally {
             $this->app->saucer->saucer_picker_options_free($options);
         }
@@ -169,7 +153,7 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
 
         $filter = \iterator_to_array($filter, false);
 
-        $result = $this->selectOne($directory, $filter, $this->app->saucer->saucer_picker_pick_folder(...));
+        $result = $this->selectOne($directory, $filter, $this->app->saucer->saucer_desktop_pick_folder(...));
 
         if ($result !== null) {
             $this->dispatch(new DirectorySelected($this->app, $result, $directory, $filter));
@@ -186,7 +170,7 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
 
         $filter = \iterator_to_array($filter, false);
 
-        $result = $this->selectOne($directory, $filter, $this->app->saucer->saucer_picker_pick_file(...));
+        $result = $this->selectOne($directory, $filter, $this->app->saucer->saucer_desktop_pick_file(...));
 
         if ($result !== null) {
             $this->dispatch(new FileSelected($this->app, $result, $directory, $filter));
@@ -206,10 +190,30 @@ final class SaucerDialogApi extends LoadedApplicationExtension implements
 
         $filter = \iterator_to_array($filter, false);
 
-        $result = $this->selectMany($directory, $filter, $this->app->saucer->saucer_picker_pick_files(...));
+        $result = $this->selectMany($directory, $filter, $this->app->saucer->saucer_desktop_pick_files(...));
 
         foreach ($result as $selection) {
             $this->dispatch(new FileSelected($this->app, $selection, $directory, $filter));
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return list<non-empty-string>
+     */
+    public function selectDirectories(?string $directory = null, iterable $filter = []): array
+    {
+        if (!$this->intent(new DirectoriesSelecting($this->app, $directory, $filter))) {
+            return [];
+        }
+
+        $filter = \iterator_to_array($filter, false);
+
+        $result = $this->selectMany($directory, $filter, $this->app->saucer->saucer_desktop_pick_folders(...));
+
+        foreach ($result as $selection) {
+            $this->dispatch(new DirectorySelected($this->app, $selection, $directory, $filter));
         }
 
         return $result;

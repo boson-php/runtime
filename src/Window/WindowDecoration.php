@@ -7,37 +7,58 @@ namespace Boson\Window;
 enum WindowDecoration
 {
     /**
-     * The default window decorations
-     *
-     * Titlebar:   ✔
-     * Resizable:  ✔
-     * Aero-Snap:  ✔
-     * Shadows:    ✔
+     * Default window style.
      */
-    case Full;
+    case Default;
 
     /**
-     * A "frameless" window is a window that hides the default window
-     * buttons & handle assigned to it by the operating system.
+     * Default window style with preferred dark mode.
+     */
+    case DarkMode;
+
+    /**
+     * A "frameless" windows is a window which hides the default
+     * window buttons & handle assigned to it by the operating system.
      *
-     * Titlebar:   ✖
-     * Resizable:  ✔
-     * Aero-Snap:  ✔
-     * Shadows:    ✔
+     * Note: Please use `data-webview-drag` HTML attribute to set
+     *       window draggable region.
+     *
+     * Note: Please use `data-webview-resize` HTML attribute to set
+     *       window resize region with expected values:
+     *       - `data-webview-resize="t"` - vertically, top of the window.
+     *       - `data-webview-resize="b"` - vertically, bottom of the window.
+     *       - `data-webview-resize="r"` - horizontally, right of the window.
+     *       - `data-webview-resize="l"` - horizontally, left of the window.
+     *       - Using combinations such as `tl`, `tr`, `bl` and `br` allows you
+     *         to specify simultaneous resizing of the window vertically and
+     *         horizontally.
+     *
+     * Note: Please use `data-webview-ignore` attribute to ignore handling
+     *       of parent behaviour.
+     *
+     * ```
+     * <header data-webview-drag>
+     *     <span>Title Bar</span>
+     *     <aside data-webview-ignore>
+     *         <button>close</button>
+     *     </aside>
+     * </header>
+     * ```
      */
     case Frameless;
 
     /**
-     * Titlebar:   ✖
-     * Resizable:  ✖
-     * Aero-Snap:  ✖
-     * Shadows:    ✖
+     * Enables {@see Frameless} mode and disables window color.
      *
-     * Note: Using {@see WindowDecoration::None} can make the app feel alien,
-     *       because things like window shadows and snapping are disabled and
-     *       have to be implemented by yourself.
+     * To control the window background, use the standard CSS and HTML features:
+     * ```
+     *  <body style="
+     *      border-radius: 10px;
+     *      background: rgba(255, 255, 255, .8);
+     *  ">
+     *      body
+     *  </body>
+     * ```
      */
-    case None;
-
-    public const self DEFAULT = self::Full;
+    case Transparent;
 }

@@ -9,7 +9,7 @@ use Boson\Contracts\Id\IdentifiableInterface;
 use Boson\Dispatcher\Event;
 use Boson\Dispatcher\EventListener;
 use Boson\Dispatcher\Intention;
-use Boson\Shared\StructPointerId;
+use Boson\Internal\StructPointerId;
 
 /**
  * @template TContext of IdentifiableInterface<StructPointerId>

@@ -25,14 +25,14 @@ abstract class ManagedSize implements MutableSizeInterface
             $this->syncSizeValues();
 
             /** @var int<0, 2147483647> */
-            return $this->widthValue->cdata;
+            return $this->unmanagedWidthValue->cdata;
         }
         set {
             $this->update(width: $value);
         }
     }
 
-    private readonly CData $widthValue;
+    private readonly CData $unmanagedWidthValue;
 
     /**
      * @var int<0, 2147483647>
@@ -42,28 +42,28 @@ abstract class ManagedSize implements MutableSizeInterface
             $this->syncSizeValues();
 
             /** @var int<0, 2147483647> */
-            return $this->heightValue->cdata;
+            return $this->unmanagedHeightValue->cdata;
         }
         set {
             $this->update(height: $value);
         }
     }
 
-    private readonly CData $heightValue;
+    private readonly CData $unmanagedHeightValue;
 
     public function __construct(
         protected readonly SaucerInterface $api,
         protected readonly CData $handle,
     ) {
-        $this->widthValue = $this->api->new('int');
-        $this->heightValue = $this->api->new('int');
+        $this->unmanagedWidthValue = $this->api->new('int');
+        $this->unmanagedHeightValue = $this->api->new('int');
     }
 
     protected function syncSizeValues(): void
     {
         $this->getCurrentSizeValuesByRef(
-            width: \FFI::addr($this->widthValue),
-            height: \FFI::addr($this->heightValue),
+            width: \FFI::addr($this->unmanagedWidthValue),
+            height: \FFI::addr($this->unmanagedHeightValue),
         );
     }
 
@@ -86,12 +86,4 @@ abstract class ManagedSize implements MutableSizeInterface
      * @param int<0, 2147483647> $height
      */
     abstract protected function setSizeValues(int $width, int $height): void;
-
-    public function __debugInfo(): array
-    {
-        return [
-            'width' => $this->width,
-            'height' => $this->height,
-        ];
-    }
 }

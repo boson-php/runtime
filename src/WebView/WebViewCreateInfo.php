@@ -13,7 +13,6 @@ use Boson\WebView\Api\Schemes\SchemesExtension;
 use Boson\WebView\Api\Scripts\ScriptsExtension;
 use Boson\WebView\Api\Security\SecurityExtension;
 use Boson\WebView\WebViewCreateInfo\StorageDirectoryResolver;
-use Boson\Window\WindowCreateInfo;
 
 //
 // Note:
@@ -127,12 +126,12 @@ final readonly class WebViewCreateInfo
         string|false|null $storage = false,
         iterable $flags = [],
         /**
-         * Enable or disable a default webview context menu (right mouse button).
+         * Enable or disable default webview context menu (right mouse button).
          *
          * If {@see null} is passed (by default), the behavior depends
          * on the application's debug ({@see Application::$isDebug}) settings:
-         *  - A context menu will be enabled if debug mode is enabled.
-         *  - A context menu will be disabled if debug mode is disabled.
+         *  - Context menu will be enabled if debug mode is enabled.
+         *  - Context menu will bew disabled if debug mode is disabled.
          */
         public ?bool $contextMenu = null,
         /**
@@ -144,27 +143,6 @@ final readonly class WebViewCreateInfo
          *  - Dev Tools will bew disabled if debug mode is disabled.
          */
         public ?bool $devTools = null,
-        /**
-         * Enables graphics hardware acceleration in case of this option
-         * is set to {@see true} or disables in case {@see false}.
-         *
-         * By default, in case of {@see null}, uses a parent (windows)
-         * configuration option:
-         * - {@see WindowCreateInfo::$enableHardwareAcceleration}
-         *
-         * Note: [MACOS] WKWebView does not allow controlling
-         *       hardware-acceleration.
-         */
-        public ?bool $enableHardwareAcceleration = null,
-        /**
-         * Forces dark mode in case of this option
-         * is set to {@see true} or disables in case {@see false}.
-         *
-         * By default, in case of {@see null}, uses a parent (windows)
-         * configuration option:
-         * - {@see WindowCreateInfo::$forceDarkMode}
-         */
-        public ?bool $forceDarkMode = null,
         iterable $extensions = self::DEFAULT_WEBVIEW_EXTENSIONS,
     ) {
         $this->storage = StorageDirectoryResolver::resolve($storage);

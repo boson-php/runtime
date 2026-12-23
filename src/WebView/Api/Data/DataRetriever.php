@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boson\WebView\Api\Data;
 
 use Boson\Dispatcher\EventListener;
+use Boson\Poller\PollerInterface;
 use Boson\Shared\IdValueGenerator\IdValueGeneratorInterface;
 use Boson\Shared\Marker\BlockingOperation;
 use Boson\WebView\Api\Bindings\BindingsApiInterface;
@@ -56,6 +57,11 @@ final class DataRetriever extends LoadedWebViewExtension implements
     private readonly IdValueGeneratorInterface $ids;
 
     /**
+     * An application events poller interface.
+     */
+    private readonly PollerInterface $poller;
+
+    /**
      * Registry of pending request results.
      *
      * This array stores the deferred promises for pending requests,
@@ -75,6 +81,7 @@ final class DataRetriever extends LoadedWebViewExtension implements
         parent::__construct($context, $listener);
 
         $this->ids = clone $info->ids;
+        $this->poller = $this->app->poller;
 
         $bindings->bind($info->callback, $this->onResponseReceived(...));
         $bindings->bind($info->failureCallback, $this->onFailureReceived(...));

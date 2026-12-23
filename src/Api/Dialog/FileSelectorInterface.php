@@ -17,17 +17,7 @@ interface FileSelectorInterface
     public function selectFile(?string $directory = null, iterable $filter = []): ?string;
 
     /**
-     * Opens a system dialog to open a specific directory.
-     *
-     * @param non-empty-string|null $directory
-     * @param iterable<mixed, non-empty-string> $filter
-     *
-     * @return non-empty-string|null
-     */
-    public function selectDirectory(?string $directory = null, iterable $filter = []): ?string;
-
-    /**
-     * Opens a system dialog to open a list of specific files.
+     * Opens a system dialog to open list of specific files.
      *
      * @param non-empty-string|null $directory
      * @param iterable<mixed, non-empty-string> $filter

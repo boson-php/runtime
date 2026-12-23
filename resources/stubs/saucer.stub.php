@@ -2,9 +2,7 @@
 
 namespace Boson\Internal\WebView {
 
-    use Boson\Component\Saucer\Policy;
     use Boson\Component\Saucer\State;
-    use Boson\Component\Saucer\Status;
     use FFI\CData;
 
     /**
@@ -17,49 +15,34 @@ namespace Boson\Internal\WebView {
     final class CSaucerWebViewEventsStruct extends CData
     {
         /**
-         * @var null|\Closure(CData, CData, CData):(Status::SAUCER_STATE_*)
+         * @var \Closure(CData):void
          */
-        public null|\Closure $onPermissionRequested;
+        public \Closure $onDomReady;
 
         /**
-         * @var null|\Closure(CData, bool, CData):(Policy::SAUCER_POLICY_*)
+         * @var \Closure(CData, string):void
          */
-        public null|\Closure $onFullscreen;
+        public \Closure $onNavigated;
 
         /**
-         * @var null|\Closure(CData, CData):void
+         * @var \Closure(CData, CData):void
          */
-        public null|\Closure $onDomReady;
+        public \Closure $onNavigating;
 
         /**
-         * @var null|\Closure(CData, CData, CData):void
+         * @var \Closure(CData, CData):void
          */
-        public null|\Closure $onNavigated;
+        public \Closure $onFaviconChanged;
 
         /**
-         * @var null|\Closure(CData, CData, CData):(Policy::SAUCER_POLICY_*)
+         * @var \Closure(CData, string):void
          */
-        public null|\Closure $onNavigating;
+        public \Closure $onTitleChanged;
 
         /**
-         * @var null|\Closure(CData, CData, CData):void
+         * @var \Closure(CData, array{State::SAUCER_STATE_*}):void
          */
-        public null|\Closure $onFaviconChanged;
-
-        /**
-         * @var null|\Closure(CData, string, int<0, max>, CData):void
-         */
-        public null|\Closure $onTitleChanged;
-
-        /**
-         * @var null|\Closure(CData, State::SAUCER_STATE_*, CData):void
-         */
-        public null|\Closure $onLoad;
-
-        /**
-         * @var null|\Closure(CData, string, int<0, max>, CData):(Status::SAUCER_STATE_*)
-         */
-        public null|\Closure $onMessage;
+        public \Closure $onLoad;
     }
 
 }
@@ -80,39 +63,39 @@ namespace Boson\Internal\Window {
     final class CSaucerWindowEventsStruct extends CData
     {
         /**
-         * @var null|\Closure(CData, bool): void
+         * @var \Closure(CData, bool): void
          */
-        public null|\Closure $onDecorated;
+        public \Closure $onDecorated;
 
         /**
-         * @var null|\Closure(CData, bool): void
+         * @var \Closure(CData, bool): void
          */
-        public null|\Closure $onMaximize;
+        public \Closure $onMaximize;
 
         /**
-         * @var null|\Closure(CData, bool): void
+         * @var \Closure(CData, bool): void
          */
-        public null|\Closure $onMinimize;
+        public \Closure $onMinimize;
 
         /**
-         * @var null|\Closure(CData): Policy::SAUCER_POLICY_*
+         * @var \Closure(CData): Policy::SAUCER_POLICY_*
          */
-        public null|\Closure $onClosing;
+        public \Closure $onClosing;
 
         /**
-         * @var null|\Closure(CData): void
+         * @var \Closure(CData): void
          */
-        public null|\Closure $onClosed;
+        public \Closure $onClosed;
 
         /**
-         * @var null|\Closure(CData, int<0, 2147483647>, int<0, 2147483647>): void
+         * @var \Closure(CData, int<0, 2147483647>, int<0, 2147483647>): void
          */
-        public null|\Closure $onResize;
+        public \Closure $onResize;
 
         /**
-         * @var null|\Closure(CData, bool): void
+         * @var \Closure(CData, bool): void
          */
-        public null|\Closure $onFocus;
+        public \Closure $onFocus;
     }
 
 }
